@@ -6,7 +6,7 @@
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icona.svg" type="image/svg+xml"><link rel="stylesheet" href="stile.css">
 </head><body>
 <main id="app"><div id="view"></div><div id="toast" role="status"><span></span><button id="undo">Annulla</button></div>
-<nav id="nav" aria-label="Sezioni"></nav><div id="sheet" role="dialog" aria-modal="true"><div></div></div>
-<input type="file" id="fdati" accept=".json,application/json" hidden><input type="file" id="festr" accept=".pdf,.xlsx,application/pdf" hidden></main>
-<script src="lettori.js"></script><script src="app.js"></script>
+<nav id="nav" aria-label="Sezioni"></nav><div id="sheet" role="dialog" aria-modal="true"><div></div></div><div id="pick" role="dialog" aria-modal="true"><div></div></div>
+<input type="file" id="fdati" accept=".json,application/json" hidden><input type="file" id="festr" accept="image/*,.pdf,.xlsx,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple hidden><input type="file" id="ffoto" accept="image/*" capture="environment" hidden></main>
+<script src="lettori.js"></script><script src="immagini.js"></script><script src="app.js"></script>
 </body></html>

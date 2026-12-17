@@ -30,9 +30,14 @@ const Lettori = (() => {
       const a = l.match(/^([+-]) ([\d.]+,\d\d)(?: €)?(?:\s+(.*))?$/); if (a && c && c.imp === null) { c.imp = num(a[2]) * (a[1] === '-' ? -1 : 1); if (a[3]) c.desc += ' ' + a[3]; continue; }
       if (c) c.desc += ' ' + l;
     }
-    for (const r of out) {
+    out.forEach(nomeBcc);
+    if (out.some(r => r.imp === null)) throw new Error('Alcuni importi non si leggono in questo PDF.');
+    return { src: 'bcc', righe: out, saldo: sm ? num(sm[2]) * (sm[1] === '-' ? -1 : 1) : null, al: al ? iso(al) : null, da: per[1] ? iso(per[1]) : null, a: per[2] ? iso(per[2]) : null };
+  }
+  // ricava esercente, carta e tipo di pagamento dalla descrizione della banca
+  function nomeBcc(r) {
       const d = r.desc = r.desc.replace(/\s+/g, ' ').trim(); r.carta = (d.match(/CARTA N\. \d+\*+(\d{3})/) || [])[1] || ''; r.p = 'Conto'; let n = '';
-      if (/PAGAMENTO P\.O\.S\.|PAGOBANCOMAT|PRE-ADDEBITO POS/.test(d)) { r.p = 'Bancomat'; const k = d.match(/DATA-ORA [\d-]+ (?:[\d.]+ )?(.+?) 5000000/) || d.match(/PAGOBANCOMAT .*? PRESSO (.+)$/) || d.match(/PRE-ADDEBITO POS (?:ITALIA )?(.+)$/); n = k ? k[1] : d; const q = d.match(/DATA-ORA (\d\d)-(\d\d)-(\d{4})/); if (q) r.dAcq = q[3] + '-' + q[2] + '-' + q[1]; }
+      if (/PAGAMENTO P\.O\.S\.|PAGOBANCOMAT|PRE-ADDEBITO POS/.test(d)) { r.p = 'Bancomat'; const k = d.match(/DATA-ORA [\d-]+ (?:[\d.]+ )?(.+?) 500[0O]*(?:-|\s|\.|$)/) || d.match(/PAGOBANCOMAT .*? PRESSO (.+)$/) || d.match(/PRE-ADDEBITO POS (?:ITALIA )?(.+)$/); n = k ? k[1] : d; const q = d.match(/DATA-ORA (\d\d)-(\d\d)-(\d{4})/); if (q) r.dAcq = q[3] + '-' + q[2] + '-' + q[1]; }
       else if (/PRELEVAMENTO|PRELIEVO/.test(d)) n = 'PRELIEVO CONTANTI';
       else if (/Satispay/i.test(d)) n = 'SATISPAY (ricarica)';
       else if (/NEXI|CARTASI/i.test(d)) n = 'NEXI (saldo mensile carta)';
@@ -41,10 +46,7 @@ const Lettori = (() => {
       else if (/Fav:/.test(d) && r.imp < 0 && !/^COMMISSIONI/.test(d)) n = (d.match(/Fav: (.+?) IBAN/) || [])[1] || d.slice(0, 40);
       else if (r.imp > 0) n = (d.match(/Ordinante: (.+?) Causale/) || [])[1] || d.slice(0, 50);
       else if (/^COMMISSIONI/.test(d)) n = 'COMMISSIONI BONIFICO'; else n = d.slice(0, 40);
-      r.nome = n.trim();
-    }
-    if (out.some(r => r.imp === null)) throw new Error('Alcuni importi non si leggono in questo PDF.');
-    return { src: 'bcc', righe: out, saldo: sm ? num(sm[2]) * (sm[1] === '-' ? -1 : 1) : null, al: al ? iso(al) : null, da: per[1] ? iso(per[1]) : null, a: per[2] ? iso(per[2]) : null };
+      r.nome = n.trim(); return r;
   }
   // --- Satispay: report PDF
   const MESI = 'gen feb mar apr mag giu lug ago set ott nov dic'.split(' ');
@@ -80,6 +82,18 @@ const Lettori = (() => {
     if (!out.length) throw new Error('In questo PDF di PayPal non trovo movimenti.');
     return { src: 'paypal', righe: out, saldo: null, al: a, da, a };
   }
+  // --- Amazon: pagina "I miei ordini" stampata in PDF
+  function amazon(t) {
+    const out = []; let o = null, dopo = false; const menu = /^(Il pacco|Consegn|Restitui|Acquistalo|Altre opzioni|Traccia|Condividi|Scrivi|Ricevi|Aggiungi|Visualizza|ORDINE|INVIA|TOTALE|Reso|Rimbors|Annull|Lascia|In arrivo|Arriv|Spedit|https?|\d+\/\d+|\d\d\/\d\d\/\d\d|I miei ordini|Archivia|Elimina|Gestisci|Verr|Pacco|La tua|Il tuo|Hai|Data|Stato|Richiedi|Contatta|Chiedi|Problema)/i;
+    t.forEach((l, i) => {
+      if (/^ORDINE EFFETTUATO IL/i.test(l)) { o = { d: null, imp: 0, art: [] }; out.push(o); dopo = false; return; } if (!o) return;
+      const g = l.match(/^(\d{1,2}) ([a-z]{3})[a-z]* (20\d\d)$/); if (g && !o.d) { o.d = g[3] + '-' + String(MESI.indexOf(g[2]) + 1).padStart(2, '0') + '-' + g[1].padStart(2, '0'); return; }
+      const m = l.match(/^([\d.]+,\d\d) €$/); if (m && !o.imp) { o.imp = num(m[1]); return; }
+      if (/^ORDINE #/i.test(l)) { dopo = true; return; } if (!dopo || menu.test(l) || l.length < 12) return;
+      if (!/[.…]$/.test(t[i - 1] || '') && o.art.length && o.ult === i - 1) o.art[o.art.length - 1] += ' ' + l; else o.art.push(l); o.ult = i;
+    });
+    return { src: 'amazon', righe: out.filter(o => o.d && o.imp && o.art.length).map(o => ({ d: o.d, imp: -o.imp, nota: o.art.slice(0, 4).map(x => x.length > 60 ? x.slice(0, 57) + '…' : x).join('; ') })) };
+  }
   // --- Excel (Nexi): apre lo zip e legge il primo foglio
   async function zip(buf) {
     const v = new DataView(buf), u = new Uint8Array(buf); let e = buf.byteLength - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw new Error('Il file non è un Excel valido.');
@@ -103,8 +117,9 @@ const Lettori = (() => {
     if (h[0] === 0x50 && h[1] === 0x4b) return nexi(await excel(buf));
     if (h[0] !== 0x25 || h[1] !== 0x50) throw new Error('Formato non riconosciuto. Servono il PDF della banca, il PDF di Satispay, il PDF di PayPal o l\'Excel di Nexi.');
     const t = await testoPdf(buf), tutto = t.slice(0, 60).join(' ');
-    if (/SALDO CONTABILE AL/.test(tutto)) return bcc(t); if (/Lista Transazioni/i.test(tutto)) return satispay(t); if (/PayPal: Cronologia/i.test(tutto)) return paypal(t);
-    throw new Error('Non riconosco questo PDF. Servono la lista movimenti della banca, il report Satispay o la pagina Attività di PayPal.');
+    if (/SALDO CONTABILE AL/.test(tutto)) return bcc(t); if (/Lista Transazioni/i.test(tutto)) return satispay(t); if (/PayPal: Cronologia/i.test(tutto)) return paypal(t); if (/ORDINE EFFETTUATO IL/i.test(t.join(' '))) return amazon(t);
+    if (t.length > 3) return { src: 'documento', testo: t };
+    throw new Error('Questo PDF non contiene testo: fai uno screenshot e carica quello.');
   }
-  return { leggi, bcc, satispay, nexi, paypal };
+  return { leggi, bcc, satispay, nexi, paypal, nomeBcc };
 })();
